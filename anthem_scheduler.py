@@ -22,7 +22,10 @@ except ImportError:
     PYGAME_AVAILABLE = False
 
 # Configuration
-SCRIPT_DIR = Path(__file__).parent.absolute()
+if getattr(sys, 'frozen', False):
+    SCRIPT_DIR = Path(sys.executable).parent.absolute()
+else:
+    SCRIPT_DIR = Path(__file__).parent.absolute()
 AUDIO_DIR = SCRIPT_DIR / "audio"
 AUDIO_DIR.mkdir(parents=True, exist_ok=True)
 
