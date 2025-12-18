@@ -1,10 +1,11 @@
 """
-🇮🇩 Anthem Scheduler - Kantor Imigrasi Karawang
-Beautiful GUI for Windows 11
+🇮🇩 Anthem Scheduler Pro - Kantor Imigrasi Karawang
+A comprehensive, modern scheduler for official anthems.
 """
 
 import os
 import sys
+import json
 import time
 import threading
 from datetime import datetime
@@ -12,8 +13,9 @@ from pathlib import Path
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 import winsound
+from PIL import Image, ImageTk
 
-# Try to import pygame for audio
+# Try to import optional packages
 try:
     import pygame
     pygame.mixer.init()
@@ -21,419 +23,617 @@ try:
 except ImportError:
     PYGAME_AVAILABLE = False
 
-# Configuration
+try:
+    import pystray
+    from pystray import MenuItem as item
+    PYSTRAY_AVAILABLE = True
+except ImportError:
+    PYSTRAY_AVAILABLE = False
+
+# Configuration & Paths
 if getattr(sys, 'frozen', False):
-    SCRIPT_DIR = Path(sys.executable).parent.absolute()
+    BASE_DIR = Path(sys.executable).parent.absolute()
 else:
-    SCRIPT_DIR = Path(__file__).parent.absolute()
-AUDIO_DIR = SCRIPT_DIR / "audio"
+    BASE_DIR = Path(__file__).parent.absolute()
+
+AUDIO_DIR = BASE_DIR / "audio"
+CONFIG_FILE = BASE_DIR / "config.json"
 AUDIO_DIR.mkdir(parents=True, exist_ok=True)
 
-# Schedule configuration
-SCHEDULE = {
-    "10:00": {"name": "Indonesia Raya", "file": "indonesia_raya.mp3", "icon": "🇮🇩"},
-    "13:00": {"name": "Mars Imigrasi", "file": "mars_imigrasi.mp3", "icon": "🏛️"}
+# Colors - Modern Deep Theme
+COLORS = {
+    "bg_dark": "#0F172A",      # Slate 950
+    "bg_card": "#1E293B",      # Slate 800
+    "bg_hover": "#334155",     # Slate 700
+    "accent": "#38BDF8",       # Sky 400
+    "accent_hover": "#0EA5E9", # Sky 500
+    "text_main": "#F8FAFC",    # Slate 50
+    "text_dim": "#94A3B8",     # Slate 400
+    "success": "#10B981",      # Emerald 500
+    "danger": "#EF4444",       # Red 500
+    "warning": "#F59E0B",      # Amber 500
+    "highlight": "#A78BFA"     # Violet 400
 }
 
-
 class ModernButton(tk.Canvas):
-    """Custom modern rounded button"""
-    def __init__(self, parent, text, command, bg_color="#3B82F6", hover_color="#2563EB", 
-                 fg_color="white", width=140, height=40, **kwargs):
-        super().__init__(parent, width=width, height=height, 
-                        highlightthickness=0, bg=parent["bg"], **kwargs)
+    def __init__(self, parent, text, command, color=COLORS["accent"], hover_color=COLORS["accent_hover"], 
+                 width=120, height=40, font=("Segoe UI", 10, "bold")):
+        super().__init__(parent, width=width, height=height, highlightthickness=0, bg=parent["bg"])
         self.command = command
-        self.bg_color = bg_color
+        self.color = color
         self.hover_color = hover_color
-        self.fg_color = fg_color
         self.text = text
         self.width = width
         self.height = height
+        self.font = font
         
-        self.draw_button(self.bg_color)
-        self.bind("<Enter>", lambda e: self.draw_button(self.hover_color))
-        self.bind("<Leave>", lambda e: self.draw_button(self.bg_color))
-        self.bind("<Button-1>", lambda e: self.command())
-    
-    def draw_button(self, color):
-        self.delete("all")
-        r = 10  # radius
-        self.create_arc(0, 0, r*2, r*2, start=90, extent=90, fill=color, outline=color)
-        self.create_arc(self.width-r*2, 0, self.width, r*2, start=0, extent=90, fill=color, outline=color)
-        self.create_arc(0, self.height-r*2, r*2, self.height, start=180, extent=90, fill=color, outline=color)
-        self.create_arc(self.width-r*2, self.height-r*2, self.width, self.height, start=270, extent=90, fill=color, outline=color)
-        self.create_rectangle(r, 0, self.width-r, self.height, fill=color, outline=color)
-        self.create_rectangle(0, r, self.width, self.height-r, fill=color, outline=color)
-        self.create_text(self.width/2, self.height/2, text=self.text, fill=self.fg_color, 
-                        font=("Segoe UI", 10, "bold"))
+        self.draw(self.color)
+        self.bind("<Enter>", lambda _: self.draw(self.hover_color))
+        self.bind("<Leave>", lambda _: self.draw(self.color))
+        self.bind("<Button-1>", lambda _: self.command())
 
+    def draw(self, color):
+        self.delete("all")
+        r = 10
+        w, h = self.width, self.height
+        self.create_arc(0, 0, r*2, r*2, start=90, extent=90, fill=color, outline=color)
+        self.create_arc(w-r*2, 0, w, r*2, start=0, extent=90, fill=color, outline=color)
+        self.create_arc(0, h-r*2, r*2, h, start=180, extent=90, fill=color, outline=color)
+        self.create_arc(w-r*2, h-r*2, w, h, start=270, extent=90, fill=color, outline=color)
+        self.create_rectangle(r, 0, w-r, h, fill=color, outline=color)
+        self.create_rectangle(0, r, w, h-r, fill=color, outline=color)
+        self.create_text(w/2, h/2, text=self.text, fill="white", font=self.font)
 
 class AnthemSchedulerApp:
     def __init__(self):
         self.root = tk.Tk()
-        self.root.title("🇮🇩 Anthem Scheduler - Imigrasi Karawang")
-        self.root.geometry("500x650")
-        self.root.resizable(False, False)
-        self.root.configure(bg="#0F172A")
+        self.root.title("Anthem Scheduler Pro")
+        self.root.geometry("800x600")
+        self.root.configure(bg=COLORS["bg_dark"])
         
-        # Center window
-        self.center_window()
+        # Load Config
+        self.load_config()
         
-        # Variables
+        # App Variables
         self.is_running = False
         self.scheduler_thread = None
+        self.tray_icon = None
         self.current_playing = None
         
         # Build UI
-        self.create_ui()
+        self.setup_styles()
+        self.create_layout()
+        
+        # Initialize
         self.update_clock()
-        self.check_audio_files()
+        self.check_files()
         
-    def center_window(self):
-        self.root.update_idletasks()
-        w = self.root.winfo_width()
-        h = self.root.winfo_height()
-        x = (self.root.winfo_screenwidth() // 2) - (250)
-        y = (self.root.winfo_screenheight() // 2) - (325)
-        self.root.geometry(f"500x650+{x}+{y}")
-    
-    def create_ui(self):
-        # Main container with gradient effect
-        main_frame = tk.Frame(self.root, bg="#0F172A")
-        main_frame.pack(fill="both", expand=True, padx=20, pady=20)
+        # Startup behavior
+        if self.settings.get("auto_start", False):
+            self.start_scheduler()
+
+    def load_config(self):
+        if CONFIG_FILE.exists():
+            with open(CONFIG_FILE, 'r') as f:
+                self.config_data = json.load(f)
+        else:
+            self.config_data = {
+                "schedules": [
+                    {"id": 1, "time": "10:00", "name": "Indonesia Raya", "file": "indonesia_raya.mp3", "enabled": True, "icon": "🇮🇩"},
+                    {"id": 2, "time": "13:00", "name": "Mars Imigrasi", "file": "mars_imigrasi.mp3", "enabled": True, "icon": "🏛️"}
+                ],
+                "settings": {"auto_start": True, "minimize_to_tray": True, "volume": 1.0},
+                "logs": []
+            }
+            self.save_config()
         
-        # Header
-        self.create_header(main_frame)
+        self.schedules = self.config_data["schedules"]
+        self.settings = self.config_data["settings"]
+        self.logs = self.config_data.get("logs", [])
+
+    def save_config(self):
+        with open(CONFIG_FILE, 'w') as f:
+            json.dump({
+                "schedules": self.schedules,
+                "settings": self.settings,
+                "logs": self.logs[-50:] # Keep last 50 logs
+            }, f, indent=4)
+
+    def setup_styles(self):
+        style = ttk.Style()
+        style.theme_use('custom') if 'custom' in style.theme_names() else None
+        style.configure("Treeview", 
+                        background=COLORS["bg_card"], 
+                        foreground=COLORS["text_main"],
+                        fieldbackground=COLORS["bg_card"],
+                        rowheight=35,
+                        font=("Segoe UI", 10))
+        style.map("Treeview", background=[('selected', COLORS["accent"])])
+
+    def create_layout(self):
+        # Sidebar
+        self.sidebar = tk.Frame(self.root, bg="#111827", width=200)
+        self.sidebar.pack(side="left", fill="y")
+        self.sidebar.pack_propagate(False)
         
-        # Clock display
-        self.create_clock(main_frame)
+        # Main Content Area
+        self.content = tk.Frame(self.root, bg=COLORS["bg_dark"])
+        self.content.pack(side="left", fill="both", expand=True)
         
-        # Schedule cards
-        self.create_schedule_cards(main_frame)
-        
-        # Status indicator
-        self.create_status(main_frame)
-        
-        # Control buttons
-        self.create_controls(main_frame)
-        
-        # Footer
-        self.create_footer(main_frame)
-    
-    def create_header(self, parent):
-        header_frame = tk.Frame(parent, bg="#0F172A")
-        header_frame.pack(fill="x", pady=(0, 20))
-        
-        # Logo/Icon
-        icon_label = tk.Label(header_frame, text="🇮🇩", font=("Segoe UI Emoji", 36), 
-                             bg="#0F172A", fg="white")
-        icon_label.pack()
-        
+        self.create_sidebar_content()
+        self.show_dashboard()
+
+    def create_sidebar_content(self):
         # Title
-        title = tk.Label(header_frame, text="Anthem Scheduler", 
-                        font=("Segoe UI", 24, "bold"), bg="#0F172A", fg="white")
-        title.pack()
+        tk.Label(self.sidebar, text="ANTHEM", font=("Segoe UI", 18, "bold"), 
+                 bg="#111827", fg=COLORS["accent"]).pack(pady=(30, 0))
+        tk.Label(self.sidebar, text="SCHEDULER PRO", font=("Segoe UI", 8), 
+                 bg="#111827", fg=COLORS["text_dim"]).pack(pady=(0, 30))
         
-        # Subtitle
-        subtitle = tk.Label(header_frame, text="Kantor Imigrasi Kelas I Non TPI Karawang",
-                           font=("Segoe UI", 10), bg="#0F172A", fg="#94A3B8")
-        subtitle.pack()
-    
-    def create_clock(self, parent):
-        clock_frame = tk.Frame(parent, bg="#1E293B", highlightbackground="#334155", 
-                              highlightthickness=1)
-        clock_frame.pack(fill="x", pady=15, ipady=15)
+        # Nav Buttons
+        nav_items = [
+            ("🏠 Dashboard", self.show_dashboard),
+            ("📅 Schedule", self.show_schedule),
+            ("📜 Logs", self.show_logs),
+            ("⚙️ Settings", self.show_settings)
+        ]
         
-        # Time display
-        self.time_label = tk.Label(clock_frame, text="00:00:00", 
-                                   font=("Segoe UI", 48, "bold"), bg="#1E293B", fg="#38BDF8")
-        self.time_label.pack()
+        for text, cmd in nav_items:
+            btn = tk.Button(self.sidebar, text=text, font=("Segoe UI", 11), 
+                            bg="#111827", fg=COLORS["text_main"], bd=0, 
+                            activebackground=COLORS["bg_hover"], 
+                            activeforeground="white", cursor="hand2", anchor="w",
+                            padx=20, pady=10, command=cmd)
+            btn.pack(fill="x")
+            
+        # Status at bottom
+        self.status_panel = tk.Frame(self.sidebar, bg="#111827")
+        self.status_panel.pack(side="bottom", fill="x", pady=20)
         
-        # Date display
-        self.date_label = tk.Label(clock_frame, text="", 
-                                   font=("Segoe UI", 12), bg="#1E293B", fg="#94A3B8")
-        self.date_label.pack()
-    
-    def create_schedule_cards(self, parent):
-        schedule_frame = tk.Frame(parent, bg="#0F172A")
-        schedule_frame.pack(fill="x", pady=10)
+        self.status_dot = tk.Label(self.status_panel, text="●", font=("Segoe UI", 14), 
+                                   bg="#111827", fg=COLORS["danger"])
+        self.status_dot.pack(side="left", padx=(20, 5))
         
-        tk.Label(schedule_frame, text="📋 JADWAL ANTHEM", font=("Segoe UI", 12, "bold"),
-                bg="#0F172A", fg="#E2E8F0").pack(anchor="w", pady=(0, 10))
+        self.status_text = tk.Label(self.status_panel, text="Stopped", font=("Segoe UI", 10), 
+                                    bg="#111827", fg=COLORS["text_dim"])
+        self.status_text.pack(side="left")
+
+    def clear_content(self):
+        for widget in self.content.winfo_children():
+            widget.destroy()
+
+    def show_dashboard(self):
+        self.clear_content()
+        header = tk.Frame(self.content, bg=COLORS["bg_dark"])
+        header.pack(fill="x", padx=40, pady=40)
         
-        self.schedule_cards = {}
+        # Clock
+        self.clock_lbl = tk.Label(header, text="00:00:00", font=("Segoe UI", 64, "bold"), 
+                                  bg=COLORS["bg_dark"], fg=COLORS["text_main"])
+        self.clock_lbl.pack(anchor="w")
         
-        for time_slot, info in SCHEDULE.items():
-            card = self.create_card(schedule_frame, time_slot, info)
-            self.schedule_cards[time_slot] = card
-    
-    def create_card(self, parent, time_slot, info):
-        # Card container
-        card = tk.Frame(parent, bg="#1E293B", highlightbackground="#334155", 
-                       highlightthickness=1)
-        card.pack(fill="x", pady=5, ipady=10, ipadx=15)
+        self.date_lbl = tk.Label(header, text="Thursday, 18 December 2025", font=("Segoe UI", 18), 
+                                 bg=COLORS["bg_dark"], fg=COLORS["accent"])
+        self.date_lbl.pack(anchor="w")
         
-        # Left side - time and icon
-        left = tk.Frame(card, bg="#1E293B")
-        left.pack(side="left", padx=10)
+        # Control Buttons
+        btn_frame = tk.Frame(self.content, bg=COLORS["bg_dark"])
+        btn_frame.pack(fill="x", padx=40)
         
-        icon = tk.Label(left, text=info["icon"], font=("Segoe UI Emoji", 24), 
-                       bg="#1E293B")
-        icon.pack()
+        self.toggle_btn = ModernButton(btn_frame, "START SCHEDULER", self.toggle_scheduler, 
+                                      color=COLORS["success"], hover_color="#059669", width=180)
+        self.toggle_btn.pack(side="left", padx=(0, 20))
         
-        time_lbl = tk.Label(left, text=time_slot, font=("Segoe UI", 16, "bold"), 
-                           bg="#1E293B", fg="#38BDF8")
-        time_lbl.pack()
+        ModernButton(btn_frame, "⏹ STOP AUDIO", self.stop_all_audio, 
+                    color="#475569", hover_color="#334155", width=140).pack(side="left")
         
-        # Right side - info
-        right = tk.Frame(card, bg="#1E293B")
-        right.pack(side="left", fill="x", expand=True, padx=10)
+        # Quick view of next anthem
+        self.next_anthem_card = tk.Frame(self.content, bg=COLORS["bg_card"], bd=0)
+        self.next_anthem_card.pack(fill="x", padx=40, pady=40, ipady=20)
         
-        name_lbl = tk.Label(right, text=info["name"], font=("Segoe UI", 14, "bold"), 
-                           bg="#1E293B", fg="white", anchor="w")
-        name_lbl.pack(anchor="w")
+        tk.Label(self.next_anthem_card, text="NEXT SCHEDULE", font=("Segoe UI", 10, "bold"), 
+                 bg=COLORS["bg_card"], fg=COLORS["accent"]).pack(anchor="w", padx=30, pady=(20, 5))
         
-        # File status
-        audio_file = AUDIO_DIR / info["file"]
-        file_exists = self.find_audio_file(audio_file) is not None
+        self.next_time_lbl = tk.Label(self.next_anthem_card, text="--:--", font=("Segoe UI", 36, "bold"), 
+                                     bg=COLORS["bg_card"], fg="white")
+        self.next_time_lbl.pack(anchor="w", padx=30)
         
-        status_text = "✅ File ready" if file_exists else "⚠️ File missing"
-        status_color = "#10B981" if file_exists else "#F59E0B"
+        self.next_name_lbl = tk.Label(self.next_anthem_card, text="No active schedules", font=("Segoe UI", 14), 
+                                     bg=COLORS["bg_card"], fg=COLORS["text_dim"])
+        self.next_name_lbl.pack(anchor="w", padx=30)
+
+    def show_schedule(self):
+        self.clear_content()
+        header = tk.Frame(self.content, bg=COLORS["bg_dark"])
+        header.pack(fill="x", padx=40, pady=40)
         
-        status_lbl = tk.Label(right, text=status_text, font=("Segoe UI", 9), 
-                             bg="#1E293B", fg=status_color, anchor="w")
-        status_lbl.pack(anchor="w")
+        tk.Label(header, text="Schedule Management", font=("Segoe UI", 24, "bold"), 
+                 bg=COLORS["bg_dark"], fg="white").pack(side="left")
         
-        # Browse button
-        browse_btn = tk.Label(right, text="📁 Browse", font=("Segoe UI", 9), 
-                             bg="#1E293B", fg="#60A5FA", cursor="hand2")
-        browse_btn.pack(anchor="w")
-        browse_btn.bind("<Button-1>", lambda e, t=time_slot: self.browse_file(t))
+        ModernButton(header, "+ Add New", self.add_schedule_dialog, width=120, height=35).pack(side="right")
         
-        return {"card": card, "status_lbl": status_lbl, "info": info}
-    
-    def create_status(self, parent):
-        status_frame = tk.Frame(parent, bg="#0F172A")
-        status_frame.pack(fill="x", pady=15)
+        # Schedule List
+        list_frame = tk.Frame(self.content, bg=COLORS["bg_dark"])
+        list_frame.pack(fill="both", expand=True, padx=40)
         
-        # Status indicator
-        self.status_dot = tk.Label(status_frame, text="●", font=("Segoe UI", 16), 
-                                   bg="#0F172A", fg="#EF4444")
-        self.status_dot.pack(side="left")
+        # Scrollable area for cards
+        canvas = tk.Canvas(list_frame, bg=COLORS["bg_dark"], highlightthickness=0)
+        scrollbar = ttk.Scrollbar(list_frame, orient="vertical", command=canvas.yview)
+        self.scroll_frame = tk.Frame(canvas, bg=COLORS["bg_dark"])
         
-        self.status_text = tk.Label(status_frame, text="Scheduler Stopped", 
-                                    font=("Segoe UI", 11), bg="#0F172A", fg="#94A3B8")
-        self.status_text.pack(side="left", padx=5)
+        self.scroll_frame.bind("<Configure>", lambda e: canvas.configure(scrollregion=canvas.bbox("all")))
+        canvas.create_window((0, 0), window=self.scroll_frame, anchor="nw", width=680)
+        canvas.configure(yscrollcommand=scrollbar.set)
         
-        # Now playing
-        self.playing_label = tk.Label(status_frame, text="", font=("Segoe UI", 10, "italic"),
-                                      bg="#0F172A", fg="#A78BFA")
-        self.playing_label.pack(side="right")
-    
-    def create_controls(self, parent):
-        control_frame = tk.Frame(parent, bg="#0F172A")
-        control_frame.pack(fill="x", pady=15)
+        canvas.pack(side="left", fill="both", expand=True)
+        scrollbar.pack(side="right", fill="y")
         
-        # Start/Stop button
-        self.start_btn = ModernButton(control_frame, "▶  Start Scheduler", 
-                                      self.toggle_scheduler, bg_color="#10B981", 
-                                      hover_color="#059669", width=180, height=45)
-        self.start_btn.pack(side="left", padx=5)
+        self.refresh_schedule_list()
+
+    def refresh_schedule_list(self):
+        for widget in self.scroll_frame.winfo_children():
+            widget.destroy()
+            
+        for s in sorted(self.schedules, key=lambda x: x['time']):
+            card = tk.Frame(self.scroll_frame, bg=COLORS["bg_card"], pady=15, padx=20)
+            card.pack(fill="x", pady=5)
+            
+            # Left side: Time and Icon
+            tk.Label(card, text=s['icon'], font=("Segoe UI Emoji", 24), bg=COLORS["bg_card"]).pack(side="left", padx=(0, 20))
+            tk.Label(card, text=s['time'], font=("Segoe UI", 18, "bold"), bg=COLORS["bg_card"], fg=COLORS["accent"]).pack(side="left")
+            
+            # Middle: Name
+            tk.Label(card, text=s['name'], font=("Segoe UI", 14), bg=COLORS["bg_card"], fg="white").pack(side="left", padx=30)
+            
+            # Right side: Actions
+            actions = tk.Frame(card, bg=COLORS["bg_card"])
+            actions.pack(side="right")
+            
+            # Check if file exists
+            file_exists = self.find_audio_file(AUDIO_DIR / s['file']) is not None
+            status_color = COLORS["success"] if file_exists else COLORS["warning"]
+            file_icon = "✅" if file_exists else "⚠️"
+            
+            tk.Label(actions, text=file_icon, bg=COLORS["bg_card"], fg=status_color).pack(side="left", padx=10)
+            
+            tk.Button(actions, text="🔊 TEST", bg=COLORS["bg_hover"], fg="white", bd=0, padx=10, 
+                      command=lambda file=s['file']: self.test_audio(file)).pack(side="left", padx=5)
+            
+            tk.Button(actions, text="🗑️", bg="#450a0a", fg="#f87171", bd=0, padx=10, 
+                      command=lambda id=s['id']: self.delete_schedule(id)).pack(side="left", padx=5)
+
+    def show_logs(self):
+        self.clear_content()
+        header = tk.Frame(self.content, bg=COLORS["bg_dark"])
+        header.pack(fill="x", padx=40, pady=40)
+        tk.Label(header, text="Playback History", font=("Segoe UI", 24, "bold"), 
+                 bg=COLORS["bg_dark"], fg="white").pack(anchor="w")
         
-        # Test button
-        self.test_btn = ModernButton(control_frame, "🔊 Test Audio", 
-                                     self.test_audio, bg_color="#6366F1", 
-                                     hover_color="#4F46E5", width=140, height=45)
-        self.test_btn.pack(side="left", padx=5)
+        # Table
+        tree_frame = tk.Frame(self.content, bg=COLORS["bg_dark"])
+        tree_frame.pack(fill="both", expand=True, padx=40, pady=(0, 40))
         
-        # Minimize button
-        self.min_btn = ModernButton(control_frame, "➖ Minimize", 
-                                    self.minimize_to_tray, bg_color="#64748B", 
-                                    hover_color="#475569", width=120, height=45)
-        self.min_btn.pack(side="left", padx=5)
-    
-    def create_footer(self, parent):
-        footer = tk.Frame(parent, bg="#0F172A")
-        footer.pack(side="bottom", fill="x", pady=10)
+        columns = ("timestamp", "event", "details")
+        self.tree = ttk.Treeview(tree_frame, columns=columns, show="headings")
         
-        pygame_status = "✅ pygame" if PYGAME_AVAILABLE else "⚠️ pygame not installed"
+        self.tree.heading("timestamp", text="Time")
+        self.tree.heading("event", text="Event")
+        self.tree.heading("details", text="Details")
         
-        tk.Label(footer, text=f"Audio: {pygame_status}", font=("Segoe UI", 9),
-                bg="#0F172A", fg="#64748B").pack()
+        self.tree.column("timestamp", width=150)
+        self.tree.column("event", width=150)
+        self.tree.column("details", width=400)
         
-        tk.Label(footer, text=f"📁 Audio folder: {AUDIO_DIR}", font=("Segoe UI", 8),
-                bg="#0F172A", fg="#475569").pack()
-    
+        for log in reversed(self.logs):
+            self.tree.insert("", "end", values=(log.get("time"), log.get("event"), log.get("details")))
+            
+        self.tree.pack(side="left", fill="both", expand=True)
+        
+        sb = ttk.Scrollbar(tree_frame, orient="vertical", command=self.tree.yview)
+        sb.pack(side="right", fill="y")
+        self.tree.configure(yscrollcommand=sb.set)
+
+    def show_settings(self):
+        self.clear_content()
+        header = tk.Frame(self.content, bg=COLORS["bg_dark"])
+        header.pack(fill="x", padx=40, pady=40)
+        tk.Label(header, text="Configuration", font=("Segoe UI", 24, "bold"), 
+                 bg=COLORS["bg_dark"], fg="white").pack(anchor="w")
+        
+        settings_frame = tk.Frame(self.content, bg=COLORS["bg_dark"])
+        settings_frame.pack(fill="both", expand=True, padx=40)
+        
+        # Auto Start
+        self.auto_start_var = tk.BooleanVar(value=self.settings.get("auto_start", True))
+        tk.Checkbutton(settings_frame, text="Auto-start scheduler on app launch", 
+                       variable=self.auto_start_var, bg=COLORS["bg_dark"], fg="white", 
+                       selectcolor=COLORS["bg_card"], activebackground=COLORS["bg_dark"],
+                       activeforeground="white", command=self.save_settings).pack(anchor="w", pady=10)
+        
+        # Tray
+        self.tray_var = tk.BooleanVar(value=self.settings.get("minimize_to_tray", True))
+        tk.Checkbutton(settings_frame, text="Minimize to system tray on close", 
+                       variable=self.tray_var, bg=COLORS["bg_dark"], fg="white", 
+                       selectcolor=COLORS["bg_card"], activebackground=COLORS["bg_dark"],
+                       activeforeground="white", command=self.save_settings).pack(anchor="w", pady=10)
+        
+        # Volume Slider
+        tk.Label(settings_frame, text="Master Volume", bg=COLORS["bg_dark"], fg=COLORS["text_dim"]).pack(anchor="w", pady=(20, 5))
+        self.volume_scale = ttk.Scale(settings_frame, from_=0, to=1, value=self.settings.get("volume", 1.0),
+                                     command=lambda v: self.save_settings())
+        self.volume_scale.pack(fill="x", pady=5)
+
+    def save_settings(self):
+        self.settings["auto_start"] = self.auto_start_var.get()
+        self.settings["minimize_to_tray"] = self.tray_var.get()
+        self.settings["volume"] = float(self.volume_scale.get())
+        if PYGAME_AVAILABLE:
+            pygame.mixer.music.set_volume(self.settings["volume"])
+        self.save_config()
+
     def update_clock(self):
         now = datetime.now()
-        self.time_label.config(text=now.strftime("%H:%M:%S"))
-        self.date_label.config(text=now.strftime("%A, %d %B %Y"))
+        if hasattr(self, 'clock_lbl'):
+            self.clock_lbl.config(text=now.strftime("%H:%M:%S"))
+            self.date_lbl.config(text=now.strftime("%A, %d %B %Y"))
         
-        # Highlight current schedule if active
-        current_time = now.strftime("%H:%M")
-        for time_slot, card_info in self.schedule_cards.items():
-            if time_slot == current_time and self.is_running:
-                card_info["card"].config(highlightbackground="#38BDF8", highlightthickness=2)
-            else:
-                card_info["card"].config(highlightbackground="#334155", highlightthickness=1)
-        
+        # Handle Tray Icon Update if exists
         self.root.after(1000, self.update_clock)
-    
-    def find_audio_file(self, base_path):
-        """Find audio file with any supported extension"""
-        base_path = Path(base_path)
-        for ext in ['.mp3', '.wav', '.ogg', '.MP3', '.WAV', '.OGG']:
-            test_path = base_path.with_suffix(ext)
-            if test_path.exists():
-                return test_path
-        # Also check if original path exists
-        if base_path.exists():
-            return base_path
-        return None
-    
-    def check_audio_files(self):
-        """Update status of audio files"""
-        for time_slot, card_info in self.schedule_cards.items():
-            audio_file = AUDIO_DIR / card_info["info"]["file"]
-            found = self.find_audio_file(audio_file)
-            
-            if found:
-                card_info["status_lbl"].config(text="✅ File ready", fg="#10B981")
-            else:
-                card_info["status_lbl"].config(text="⚠️ File missing", fg="#F59E0B")
-    
-    def browse_file(self, time_slot):
-        """Browse for audio file"""
-        file_path = filedialog.askopenfilename(
-            title=f"Select audio for {time_slot}",
-            filetypes=[("Audio Files", "*.mp3 *.wav *.ogg"), ("All Files", "*.*")]
-        )
+        self.update_next_anthem()
+
+    def update_next_anthem(self):
+        if not hasattr(self, 'next_time_lbl'): return
         
-        if file_path:
-            # Copy to audio folder with expected name
-            import shutil
-            dest_name = SCHEDULE[time_slot]["file"]
-            dest_ext = Path(file_path).suffix
-            dest_path = AUDIO_DIR / Path(dest_name).with_suffix(dest_ext)
+        now = datetime.now().strftime("%H:%M")
+        enabled_schedules = [s for s in self.schedules if s.get('enabled', True)]
+        if not enabled_schedules:
+            self.next_time_lbl.config(text="--:--")
+            self.next_name_lbl.config(text="No active schedules")
+            return
             
-            try:
-                shutil.copy2(file_path, dest_path)
-                messagebox.showinfo("Success", f"Audio file saved to:\n{dest_path}")
-                self.check_audio_files()
-            except Exception as e:
-                messagebox.showerror("Error", f"Failed to copy file:\n{e}")
-    
+        future_schedules = [s for s in enabled_schedules if s['time'] > now]
+        if not future_schedules:
+            # Wrap around to tomorrow's first schedule
+            next_s = min(enabled_schedules, key=lambda x: x['time'])
+        else:
+            next_s = min(future_schedules, key=lambda x: x['time'])
+            
+        self.next_time_lbl.config(text=next_s['time'])
+        self.next_name_lbl.config(text=next_s['name'])
+
     def toggle_scheduler(self):
         if self.is_running:
             self.stop_scheduler()
         else:
             self.start_scheduler()
-    
+
     def start_scheduler(self):
         self.is_running = True
-        self.status_dot.config(fg="#10B981")
-        self.status_text.config(text="Scheduler Running", fg="#10B981")
-        self.start_btn.text = "⏹  Stop Scheduler"
-        self.start_btn.bg_color = "#EF4444"
-        self.start_btn.hover_color = "#DC2626"
-        self.start_btn.draw_button(self.start_btn.bg_color)
+        self.status_dot.config(fg=COLORS["success"])
+        self.status_text.config(text="Running", fg=COLORS["success"])
+        if hasattr(self, 'toggle_btn'):
+            self.toggle_btn.text = "STOP SCHEDULER"
+            self.toggle_btn.color = COLORS["danger"]
+            self.toggle_btn.hover_color = "#B91C1C"
+            self.toggle_btn.draw(self.toggle_btn.color)
         
-        # Start scheduler thread
         self.scheduler_thread = threading.Thread(target=self.scheduler_loop, daemon=True)
         self.scheduler_thread.start()
-    
+        self.log_event("Started", "Scheduler service activated")
+
     def stop_scheduler(self):
         self.is_running = False
-        self.status_dot.config(fg="#EF4444")
-        self.status_text.config(text="Scheduler Stopped", fg="#94A3B8")
-        self.start_btn.text = "▶  Start Scheduler"
-        self.start_btn.bg_color = "#10B981"
-        self.start_btn.hover_color = "#059669"
-        self.start_btn.draw_button(self.start_btn.bg_color)
+        self.status_dot.config(fg=COLORS["danger"])
+        self.status_text.config(text="Stopped", fg=COLORS["text_dim"])
+        if hasattr(self, 'toggle_btn'):
+            self.toggle_btn.text = "START SCHEDULER"
+            self.toggle_btn.color = COLORS["success"]
+            self.toggle_btn.hover_color = "#059669"
+            self.toggle_btn.draw(self.toggle_btn.color)
         
-        if PYGAME_AVAILABLE and pygame.mixer.music.get_busy():
+        if PYGAME_AVAILABLE:
             pygame.mixer.music.stop()
-        self.playing_label.config(text="")
-    
+        self.log_event("Stopped", "Scheduler service deactivated")
+
     def scheduler_loop(self):
-        last_played = None
+        played_today = set()
+        last_minute = ""
         
         while self.is_running:
-            current_time = datetime.now().strftime("%H:%M")
+            now = datetime.now()
+            current_minute = now.strftime("%H:%M")
             
-            if current_time in SCHEDULE and current_time != last_played:
-                info = SCHEDULE[current_time]
-                audio_file = self.find_audio_file(AUDIO_DIR / info["file"])
+            if current_minute != last_minute:
+                # Reset at midnight
+                if current_minute == "00:00":
+                    played_today.clear()
                 
-                if audio_file:
-                    self.root.after(0, lambda n=info["name"]: 
-                                   self.playing_label.config(text=f"🎵 Now playing: {n}"))
-                    self.play_audio(audio_file)
-                    self.root.after(0, lambda: self.playing_label.config(text=""))
+                for s in self.schedules:
+                    if s['enabled'] and s['time'] == current_minute and s['id'] not in played_today:
+                        self.play_anthem(s)
+                        played_today.add(s['id'])
                 
-                last_played = current_time
-            
-            time.sleep(5)
-    
-    def play_audio(self, file_path):
-        """Play audio file"""
-        if not PYGAME_AVAILABLE:
-            # Fallback to beep
-            for _ in range(3):
-                winsound.Beep(800, 500)
-                time.sleep(0.2)
+                last_minute = current_minute
+                
+            time.sleep(10)
+
+    def play_anthem(self, schedule_info):
+        audio_file = self.find_audio_file(AUDIO_DIR / schedule_info['file'])
+        if not audio_file:
+            self.log_event("Error", f"File missing: {schedule_info['file']}")
             return
+            
+        self.log_event("Playback", f"Playing {schedule_info['name']}")
         
+        if not PYGAME_AVAILABLE:
+            threading.Thread(target=lambda: [winsound.Beep(1000, 500) for _ in range(3)], daemon=True).start()
+            return
+            
         try:
-            pygame.mixer.music.load(str(file_path))
+            pygame.mixer.music.load(str(audio_file))
+            pygame.mixer.music.set_volume(self.settings.get("volume", 1.0))
             pygame.mixer.music.play()
-            while pygame.mixer.music.get_busy() and self.is_running:
-                time.sleep(0.5)
         except Exception as e:
-            print(f"Error playing audio: {e}")
-    
-    def test_audio(self):
-        """Test audio playback"""
-        if PYGAME_AVAILABLE:
-            # Find any available audio file
-            for time_slot, info in SCHEDULE.items():
-                audio_file = self.find_audio_file(AUDIO_DIR / info["file"])
-                if audio_file:
-                    self.playing_label.config(text=f"🔊 Testing: {info['name']}")
-                    threading.Thread(target=self._play_test, args=(audio_file,), daemon=True).start()
+            self.log_event("Error", str(e))
+
+    def test_audio(self, filename):
+        audio_file = self.find_audio_file(AUDIO_DIR / filename)
+        if audio_file and PYGAME_AVAILABLE:
+            try:
+                if pygame.mixer.music.get_busy():
+                    pygame.mixer.music.stop()
+                    self.log_event("Test", "Audio test stopped")
                     return
-        
-        # No audio files, play beep
-        self.playing_label.config(text="🔊 Playing test beep...")
-        winsound.Beep(1000, 500)
-        self.root.after(1000, lambda: self.playing_label.config(text=""))
-    
-    def _play_test(self, file_path):
-        try:
-            pygame.mixer.music.load(str(file_path))
-            pygame.mixer.music.play()
-            time.sleep(5)  # Play for 5 seconds
+                
+                pygame.mixer.music.load(str(audio_file))
+                pygame.mixer.music.set_volume(self.settings.get("volume", 1.0))
+                pygame.mixer.music.play()
+                self.log_event("Test", f"Starting audio test: {filename}")
+                
+            except Exception as e:
+                messagebox.showerror("Error", f"Could not play audio: {e}")
+        else:
+            winsound.Beep(1000, 500)
+
+    def stop_all_audio(self):
+        if PYGAME_AVAILABLE:
             pygame.mixer.music.stop()
-        except:
-            pass
-        self.root.after(0, lambda: self.playing_label.config(text=""))
-    
-    def minimize_to_tray(self):
-        """Minimize window"""
-        self.root.iconify()
-    
+            self.log_event("Action", "All audio playback stopped manually")
+
+    def find_audio_file(self, base_path):
+        base_path = Path(base_path)
+        for ext in ['.mp3', '.wav', '.ogg', '.MP3', '.WAV', '.OGG']:
+            tp = base_path.with_suffix(ext)
+            if tp.exists(): return tp
+        return base_path if base_path.exists() else None
+
+    def log_event(self, event, details):
+        entry = {
+            "time": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            "event": event,
+            "details": details
+        }
+        self.logs.append(entry)
+        self.save_config()
+        # Update UI if on logs page
+        if hasattr(self, 'tree'):
+            self.tree.insert("", 0, values=(entry['time'], entry['event'], entry['details']))
+
+    def add_schedule_dialog(self):
+        dialog = tk.Toplevel(self.root)
+        dialog.title("Add New Schedule")
+        dialog.geometry("400x450")
+        dialog.configure(bg=COLORS["bg_card"])
+        dialog.transient(self.root)
+        dialog.grab_set()
+        
+        tk.Label(dialog, text="Add New Schedule", font=("Segoe UI", 16, "bold"), bg=COLORS["bg_card"], fg="white").pack(pady=20)
+        
+        # Name
+        tk.Label(dialog, text="Anthem Name", bg=COLORS["bg_card"], fg=COLORS["text_dim"]).pack(anchor="w", padx=40)
+        name_ent = tk.Entry(dialog, bg=COLORS["bg_dark"], fg="white", insertbackground="white", bd=0)
+        name_ent.pack(fill="x", padx=40, pady=5, ipady=8)
+        
+        # Time
+        tk.Label(dialog, text="Time (HH:MM)", bg=COLORS["bg_card"], fg=COLORS["text_dim"]).pack(anchor="w", padx=40, pady=(10, 0))
+        time_ent = tk.Entry(dialog, bg=COLORS["bg_dark"], fg="white", insertbackground="white", bd=0)
+        time_ent.insert(0, "12:00")
+        time_ent.pack(fill="x", padx=40, pady=5, ipady=8)
+        
+        # File
+        tk.Label(dialog, text="Audio File", bg=COLORS["bg_card"], fg=COLORS["text_dim"]).pack(anchor="w", padx=40, pady=(10, 0))
+        file_path_var = tk.StringVar()
+        file_frame = tk.Frame(dialog, bg=COLORS["bg_card"])
+        file_frame.pack(fill="x", padx=40, pady=5)
+        
+        tk.Entry(file_frame, textvariable=file_path_var, bg=COLORS["bg_dark"], fg="white", bd=0, state="readonly").pack(side="left", fill="x", expand=True, ipady=8)
+        tk.Button(file_frame, text="Browse", command=lambda: file_path_var.set(filedialog.askopenfilename())).pack(side="left", padx=5)
+        
+        def save():
+            name = name_ent.get()
+            t_str = time_ent.get()
+            f_path = file_path_var.get()
+            
+            if not name or not t_str or not f_path:
+                messagebox.showerror("Error", "All fields are required")
+                return
+                
+            try:
+                datetime.strptime(t_str, "%H:%M")
+            except:
+                messagebox.showerror("Error", "Invalid time format (HH:MM)")
+                return
+                
+            # Copy file to audio dir
+            import shutil
+            new_filename = f"{name.lower().replace(' ', '_')}{Path(f_path).suffix}"
+            shutil.copy2(f_path, AUDIO_DIR / new_filename)
+            
+            new_id = max([s['id'] for s in self.schedules] + [0]) + 1
+            self.schedules.append({
+                "id": new_id,
+                "time": t_str,
+                "name": name,
+                "file": new_filename,
+                "enabled": True,
+                "icon": "🎵"
+            })
+            self.save_config()
+            self.refresh_schedule_list()
+            dialog.destroy()
+            
+        ModernButton(dialog, "SAVE SCHEDULE", save, color=COLORS["accent"], width=200).pack(pady=30)
+
+    def delete_schedule(self, s_id):
+        if messagebox.askyesno("Confirm", "Delete this schedule?"):
+            self.schedules = [s for s in self.schedules if s['id'] != s_id]
+            self.save_config()
+            self.refresh_schedule_list()
+
+    def check_files(self):
+        # Initial check can be used to set status indicators
+        pass
+
     def run(self):
         self.root.protocol("WM_DELETE_WINDOW", self.on_close)
         self.root.mainloop()
-    
-    def on_close(self):
-        if self.is_running:
-            if messagebox.askyesno("Confirm", "Scheduler is running. Stop and exit?"):
-                self.stop_scheduler()
-                self.root.destroy()
-        else:
-            self.root.destroy()
 
+    def on_close(self):
+        if self.settings.get("minimize_to_tray", True) and PYSTRAY_AVAILABLE:
+            self.root.withdraw()
+            self.show_tray()
+        else:
+            if self.is_running:
+                if messagebox.askyesno("Exit", "Scheduler is running. Stop and exit?"):
+                    self.stop_scheduler()
+                    self.root.destroy()
+            else:
+                self.root.destroy()
+
+    def show_tray(self):
+        if self.tray_icon: return
+        
+        # Create a simple icon with a red circle (representing Indonesia flag red or anthem status)
+        image = Image.new('RGB', (64, 64), color=COLORS["bg_dark"])
+        from PIL import ImageDraw
+        draw = ImageDraw.Draw(image)
+        draw.ellipse([8, 8, 56, 56], fill=COLORS["accent"], outline="white", width=2)
+        
+        menu = (item('Open Dashboard', self.restore_from_tray), item('Exit App', self.exit_app))
+        self.tray_icon = pystray.Icon("AnthemScheduler", image, "Anthem Scheduler Pro", menu)
+        threading.Thread(target=self.tray_icon.run, daemon=True).start()
+
+    def restore_from_tray(self):
+        if self.tray_icon:
+            self.tray_icon.stop()
+            self.tray_icon = None
+        self.root.after(0, self.root.deiconify)
+
+    def exit_app(self):
+        if self.tray_icon:
+            self.tray_icon.stop()
+        self.root.after(0, self.root.destroy)
+        sys.exit()
 
 if __name__ == "__main__":
     app = AnthemSchedulerApp()

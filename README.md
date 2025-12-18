@@ -1,101 +1,50 @@
-# 🇮🇩 Anthem Scheduler - Kantor Imigrasi Karawang
+# 🇮🇩 Anthem Scheduler Pro - Kantor Imigrasi Karawang
 
-A simple Windows 11 program to automatically play anthems at scheduled times.
+A comprehensive Windows 11 application for automatic official anthem playback with a modern GUI.
 
-## 📋 Schedule
+## ✨ Features
 
-| Time | Anthem |
-|------|--------|
-| **10:00 AM** | Indonesia Raya (Indonesia National Anthem) |
-| **13:00 PM** | Mars Imigrasi (Ministry of Immigration Anthem) |
+- **Modern Dashboard**: High-visibility clock and "Next Anthem" indicator.
+- **Dynamic Scheduler**: Add, edit, or delete anthems and schedule times directly from the GUI.
+- **Audio Testing**: Test each anthem instantly with the "🔊 TEST" button.
+- **Playback Logs**: View a history of all scheduled events and tests.
+- **Volume Control**: Adjust master volume directly within the app.
+- **System Tray**: Minimize to tray to keep the scheduler running in the background.
+- **Auto-Start**: Opt-in to start the scheduler automatically when the app opens.
 
-## 🚀 Quick Start
+## 🚀 Getting Started
 
-### 1. Add Your Audio Files
+### 1. Installation
 
-Place your audio files in the `audio` folder:
+Ensure you have Python 3.8+ installed. Then install the required dependencies:
+
+```cmd
+pip install pygame pystray pillow
 ```
-anthem-scheduler/
-├── audio/
-│   ├── indonesia_raya.mp3      ← Indonesia National Anthem
-│   └── mars_imigrasi.mp3       ← Mars Imigrasi
-```
 
-**Supported formats:** `.mp3`, `.wav`, `.ogg`
+### 2. Run the App
 
-### 2. Run the Scheduler
+Double-click `start_scheduler.bat` or run:
 
-**Option A:** Double-click `start_scheduler.bat`
-
-**Option B:** Run from command line:
 ```cmd
 python anthem_scheduler.py
 ```
 
-### 3. (Optional) Auto-Start with Windows
+### 3. Add to Windows Startup
 
-Run `install_service.bat` to add the scheduler to Windows startup.
+Run `install_service.bat` to have the scheduler start automatically when you log into Windows.
 
-To remove from startup, run `remove_from_startup.bat`.
+## 📁 Project Structure
 
-## 📁 Files
+- `anthem_scheduler.py`: The heart of the application.
+- `config.json`: Stores your schedules, logs, and settings.
+- `audio/`: Directory for audio files (MP3, WAV, OGG).
 
-| File | Description |
-|------|-------------|
-| `anthem_scheduler.py` | Main Python scheduler program |
-| `start_scheduler.bat` | Easy launcher for the scheduler |
-| `install_service.bat` | Add to Windows startup |
-| `remove_from_startup.bat` | Remove from Windows startup |
-| `audio/` | Folder for your audio files |
+## 🔧 Technical Details
 
-## ⚙️ Requirements
-
-- **Windows 11** (or Windows 10)
-- **Python 3.8+** ([Download](https://www.python.org/downloads/))
-- **pygame** (for MP3 support - auto-installed)
-
-## 🔧 Customization
-
-To change the schedule or add more anthems, edit `anthem_scheduler.py`:
-
-```python
-SCHEDULE = {
-    "10:00": {
-        "name": "Indonesia Anthem (Indonesia Raya)",
-        "file": "indonesia_raya.mp3"
-    },
-    "13:00": {
-        "name": "Ministry of Immigration Anthem (Mars Imigrasi)",
-        "file": "mars_imigrasi.mp3"
-    },
-    # Add more times here...
-    "08:00": {
-        "name": "Morning Anthem",
-        "file": "morning.mp3"
-    }
-}
-```
-
-## 🔊 Test Audio
-
-To test if audio is working:
-```cmd
-python anthem_scheduler.py --test
-```
-
-## ❓ Troubleshooting
-
-**No sound?**
-- Make sure audio files are in the `audio` folder
-- Check that your speakers/headphones are connected
-- Run `python anthem_scheduler.py --test` to test audio
-
-**MP3 not playing?**
-- Install pygame: `pip install pygame`
-- Or use .wav files instead
-
-**Scheduler not starting with Windows?**
-- Run `install_service.bat` as Administrator
+- **Audio Engine**: Powered by `pygame.mixer` for high-quality MP3 playback.
+- **GUI**: Custom-built using Python `Tkinter` with a modern "Slate" theme.
+- **Background Task**: Multi-threaded scheduler ensures timely playback without freezing the UI.
 
 ---
 

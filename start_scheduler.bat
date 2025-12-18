@@ -14,12 +14,9 @@ if errorlevel 1 (
     exit /b 1
 )
 
-:: Check and install pygame if needed
-pip show pygame >nul 2>&1
-if errorlevel 1 (
-    echo Installing pygame for audio support...
-    pip install pygame
-)
+:: Check and install requirements if needed
+echo Checking requirements...
+pip install pygame pystray pillow --quiet
 
 :: Run the scheduler
 cd /d "%~dp0"

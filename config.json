@@ -1,0 +1,26 @@
+{
+    "schedules": [
+        {
+            "id": 1,
+            "time": "10:00",
+            "name": "Indonesia Raya",
+            "file": "indonesia_raya.mp3",
+            "enabled": true,
+            "icon": "🇮🇩"
+        },
+        {
+            "id": 2,
+            "time": "13:00",
+            "name": "Mars Imigrasi",
+            "file": "mars_imigrasi.mp3",
+            "enabled": true,
+            "icon": "🏛️"
+        }
+    ],
+    "settings": {
+        "auto_start": true,
+        "minimize_to_tray": true,
+        "volume": 1.0
+    },
+    "logs": []
+}
